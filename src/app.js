@@ -60,6 +60,7 @@ const uiCopy = {
     blocks: "blocks",
     items: "items",
     notes: "notes",
+    estimated: "estimated",
     copied: "Plan copied.",
     copyFailed: "Copy failed. Select and copy manually.",
     exported: "JSON exported.",
@@ -90,6 +91,7 @@ const uiCopy = {
     blocks: "bloques",
     items: "tareas",
     notes: "notas",
+    estimated: "estimado",
     copied: "Plan copiado.",
     copyFailed: "No se pudo copiar. Selecciona y copia manualmente.",
     exported: "JSON exportado.",
@@ -125,6 +127,7 @@ function render(plan) {
   const date = new Intl.DateTimeFormat(locale, { weekday: "long", month: "short", day: "numeric" }).format(new Date());
   el.date.textContent = date;
   el.load.textContent = `${plan.summary.load}%`;
+  el.load.title = plan.summary.loadFormula;
   el.focus.textContent = plan.summary.focusBlocks;
   el.free.textContent = LifePilot.formatDuration(plan.summary.openMinutes);
   el.brief.textContent = plan.summary.brief;
@@ -159,10 +162,13 @@ function renderTasks(tasks) {
     const item = document.createElement("article");
     item.className = "task-chip";
     item.style.setProperty("--task-color", task.color);
+    const duration = task.durationEstimated
+      ? `~${LifePilot.formatDuration(task.duration)} (${uiCopy[uiLang].estimated})`
+      : LifePilot.formatDuration(task.duration);
     item.innerHTML = `
       <div>
         <strong>${escapeHtml(task.title)}</strong>
-        <span>${task.label} - ${LifePilot.formatDuration(task.duration)}</span>
+        <span>${task.label} - ${duration}</span>
       </div>
       <span class="priority">P${task.priority}</span>
     `;

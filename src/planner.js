@@ -1,9 +1,10 @@
 (function (root) {
+  // clasificacion por palabras clave, en ingles y español: no hay ningun modelo detras, solo listas
   const categories = [
     {
       id: "study",
       label: "Study",
-      keywords: ["study", "class", "course", "read", "learn", "exam", "homework", "python", "math", "notes"],
+      keywords: ["study", "class", "course", "read", "learn", "exam", "homework", "python", "math", "notes", "estudiar", "clase", "curso", "leer", "aprender", "examen", "tarea", "apuntes", "repasar", "escuela"],
       color: "#4464ad",
       energy: 4,
       best: "morning"
@@ -11,7 +12,7 @@
     {
       id: "work",
       label: "Work",
-      keywords: ["work", "project", "client", "finish", "build", "code", "portfolio", "resume", "cv", "apply", "send"],
+      keywords: ["work", "project", "client", "finish", "build", "code", "portfolio", "resume", "cv", "apply", "send", "trabajo", "proyecto", "cliente", "terminar", "construir", "código", "portafolio", "currículum", "enviar", "postular"],
       color: "#2f8f83",
       energy: 4,
       best: "morning"
@@ -19,7 +20,7 @@
     {
       id: "message",
       label: "Messages",
-      keywords: ["email", "reply", "message", "call", "text", "dm", "follow up", "whatsapp"],
+      keywords: ["email", "reply", "message", "call", "text", "dm", "follow up", "whatsapp", "correo", "responder", "mensaje", "llamar", "texto", "seguimiento"],
       color: "#9b5f2e",
       energy: 2,
       best: "afternoon"
@@ -27,7 +28,7 @@
     {
       id: "errand",
       label: "Errand",
-      keywords: ["buy", "groceries", "bank", "appointment", "pickup", "clean", "laundry", "pay"],
+      keywords: ["buy", "groceries", "bank", "appointment", "pickup", "clean", "laundry", "pay", "comprar", "supermercado", "mercado", "banco", "cita", "recoger", "limpiar", "lavandería", "pagar"],
       color: "#b55d68",
       energy: 2,
       best: "afternoon"
@@ -35,7 +36,7 @@
     {
       id: "health",
       label: "Health",
-      keywords: ["gym", "run", "walk", "train", "doctor", "meal", "cook", "water", "stretch"],
+      keywords: ["gym", "run", "walk", "train", "doctor", "meal", "cook", "water", "stretch", "gimnasio", "correr", "caminar", "entrenar", "doctor", "comida", "cocinar", "agua", "estiramiento"],
       color: "#4f8f45",
       energy: 3,
       best: "evening"
@@ -43,12 +44,25 @@
     {
       id: "rest",
       label: "Rest",
-      keywords: ["sleep", "rest", "break", "relax", "meditate", "early"],
+      keywords: ["sleep", "rest", "break", "relax", "meditate", "early", "dormir", "descansar", "pausa", "relajarse", "meditar", "temprano", "siesta"],
       color: "#607083",
       energy: 1,
       best: "night"
     }
   ];
+
+  // duraciones por defecto cuando la tarea no dice cuanto dura: son estimados, no mediciones, y se pueden cambiar con options.durations
+  const DEFAULT_DURATIONS = {
+    study: 90,
+    work: 75,
+    message: 25,
+    errand: 45,
+    health: 60,
+    rest: 45,
+    personal: 40
+  };
+
+  const LOAD_FORMULA = "task minutes / day minutes × 100 + 3 per focus block (energy 3+), capped at 140";
 
   const modeProfiles = {
     balanced: { focus: 1, health: 1, rest: 1 },
@@ -63,14 +77,16 @@
     gentle: { every: 90, duration: 12 }
   };
 
+  // punto de entrada: arma el dia completo a partir de texto libre
   function planDay(input, options) {
     const config = {
       start: options?.start || "08:00",
       end: options?.end || "22:30",
       mode: options?.mode || "balanced",
-      breaks: options?.breaks || "normal"
+      breaks: options?.breaks || "normal",
+      durations: { ...DEFAULT_DURATIONS, ...(options?.durations || {}) }
     };
-    const tasks = parseTasks(input, config.mode);
+    const tasks = parseTasks(input, config.mode, config.durations);
     const sorted = orderTasks(tasks);
     const timeline = buildTimeline(sorted, config);
     const summary = summarize(tasks, timeline, config);
@@ -84,7 +100,7 @@
     };
   }
 
-  function parseTasks(input, mode) {
+  function parseTasks(input, mode, durations) {
     const lines = String(input || "")
       .split(/\r?\n|;/)
       .map(line => line.trim())
@@ -95,7 +111,7 @@
       const category = detectCategory(line);
       const explicit = detectDuration(line);
       const fixedTime = detectTime(line);
-      const baseDuration = explicit || estimateDuration(line, category);
+      const baseDuration = explicit || estimateDuration(line, category, durations);
       const priority = detectPriority(line, category, fixedTime, profile);
       const energy = clamp(category.energy + (baseDuration > 90 ? 1 : 0), 1, 5);
       return {
@@ -106,6 +122,7 @@
         label: category.label,
         color: category.color,
         duration: baseDuration,
+        durationEstimated: !explicit,
         priority,
         energy,
         fixedTime,
@@ -139,38 +156,40 @@
 
   function detectDuration(line) {
     const value = line.toLowerCase();
-    const hourMatch = value.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)/);
-    const minuteMatch = value.match(/(\d+)\s*(m|min|mins|minute|minutes)/);
+    const hourMatch = value.match(/(\d+(?:\.\d+)?)\s*(horas|hora|h|hr|hrs|hour|hours)/);
+    const minuteMatch = value.match(/(\d+)\s*(minutos|minuto|min|mins|minute|minutes|m)/);
     if (hourMatch) return Math.max(15, Math.round(Number(hourMatch[1]) * 60));
     if (minuteMatch) return Math.max(10, Number(minuteMatch[1]));
     return null;
   }
 
+  // una hora fija solo vale si se dice explicita: "at", "a las", am/pm o HH:MM. Un numero suelto ("buy 2 coffees") es cantidad, no hora
   function detectTime(line) {
     const value = line.toLowerCase();
-    const match = value.match(/\b(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/);
-    if (!match) return null;
-    let hour = Number(match[1]);
-    const minute = Number(match[2] || 0);
-    const meridian = match[3];
-    if (hour > 24 || minute > 59) return null;
-    if (meridian === "pm" && hour < 12) hour += 12;
-    if (meridian === "am" && hour === 12) hour = 0;
-    if (!meridian && hour >= 1 && hour <= 6) hour += 12;
-    return minutesToClock(hour * 60 + minute);
+    const tries = [
+      { re: /\b(?:at|a las)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/, hour: 1, minute: 2, meridian: 3 },
+      { re: /\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/, hour: 1, minute: 2, meridian: 3 },
+      { re: /\b(\d{1,2})\s*(am|pm)\b/, hour: 1, minute: 0, meridian: 2 }
+    ];
+    for (const tried of tries) {
+      const match = value.match(tried.re);
+      if (!match) continue;
+      let hour = Number(match[tried.hour]);
+      const minute = Number(match[tried.minute] || 0);
+      const meridian = match[tried.meridian];
+      if (hour > 24 || minute > 59) return null;
+      if (meridian === "pm" && hour < 12) hour += 12;
+      if (meridian === "am" && hour === 12) hour = 0;
+      if (!meridian && hour >= 1 && hour <= 6) hour += 12;
+      return minutesToClock(hour * 60 + minute);
+    }
+    return null;
   }
 
-  function estimateDuration(line, category) {
+  // si la tarea no dice cuanto dura, se usa el estimado de su categoria; eso es un supuesto, no una medicion
+  function estimateDuration(line, category, durations) {
     const words = line.split(/\s+/).length;
-    const base = {
-      study: 90,
-      work: 75,
-      message: 25,
-      errand: 45,
-      health: 60,
-      rest: 45,
-      personal: 40
-    }[category.id] || 40;
+    const base = (durations || DEFAULT_DURATIONS)[category.id] || 40;
     const extra = words > 8 ? 15 : 0;
     return base + extra;
   }
@@ -179,8 +198,8 @@
     const value = line.toLowerCase();
     let score = 2;
     if (fixedTime) score += 2;
-    if (value.includes("urgent") || value.includes("today") || value.includes("deadline")) score += 2;
-    if (value.includes("finish") || value.includes("send") || value.includes("class")) score += 1;
+    if (value.includes("urgent") || value.includes("urgente") || value.includes("today") || value.includes("hoy") || value.includes("deadline") || value.includes("fecha límite") || value.includes("entrega")) score += 2;
+    if (value.includes("finish") || value.includes("terminar") || value.includes("send") || value.includes("enviar") || value.includes("class") || value.includes("clase")) score += 1;
     if (category.id === "rest") score -= 1;
     if (profile[category.id]) score += profile[category.id] - 1;
     return clamp(Math.round(score), 1, 5);
@@ -188,7 +207,7 @@
 
   function cleanTitle(line) {
     return line
-      .replace(/\bfor\s+\d+(?:\.\d+)?\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/gi, "")
+      .replace(/\b(for|por)\s+\d+(?:\.\d+)?\s*(horas|hora|h|hr|hrs|hour|hours|minutos|minuto|min|mins|minute|minutes|m)\b/gi, "")
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^./, char => char.toUpperCase());
@@ -241,6 +260,7 @@
         start: minutesToClock(cursor),
         end: minutesToClock(finish),
         duration: task.duration,
+        durationEstimated: task.durationEstimated,
         priority: task.priority,
         energy: task.energy,
         overflow: finish > end
@@ -294,6 +314,7 @@
       overflowMinutes,
       focusBlocks,
       load,
+      loadFormula: LOAD_FORMULA,
       tone: load >= 105 ? "overloaded" : load >= 82 ? "full" : load >= 50 ? "steady" : "light",
       mainFocus,
       suggestions,
@@ -328,7 +349,7 @@
     const lines = [];
     lines.push("lifepilot daily plan");
     lines.push("");
-    lines.push(`Load: ${summary.load}% (${summary.tone})`);
+    lines.push(`Load: ${summary.load}% (${summary.tone}) - ${summary.loadFormula}`);
     lines.push(`Focus blocks: ${summary.focusBlocks}`);
     lines.push(`Open time: ${formatDuration(summary.openMinutes)}`);
     lines.push("");
@@ -378,7 +399,9 @@
     planDay,
     formatDuration,
     clockToMinutes,
-    minutesToClock
+    minutesToClock,
+    detectTime,
+    defaultDurations: DEFAULT_DURATIONS
   };
 
   root.LifePilot = api;
