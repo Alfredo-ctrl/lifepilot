@@ -1,50 +1,53 @@
-<p align="center">
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/ARCHITECTURE-WEB%20%2B%20CLI-0F172A?style=flat-square&labelColor=05080F&color=0284C7" alt="ARCHITECTURE: WEB + CLI" />
-  <img src="https://img.shields.io/badge/ENGINE-TIME-BLOCKING-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="ENGINE: TIME-BLOCKING" />
-  <img src="https://img.shields.io/badge/STORAGE-LOCAL%20PERSISTENCE-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="STORAGE: LOCAL PERSISTENCE" />
-  <img src="https://img.shields.io/badge/STACK-JS%20%2B%20PYTHON-0F172A?style=flat-square&labelColor=05080F&color=1E293B" alt="STACK: JS + PYTHON" />
-</p>
-
----
-
 # lifepilot
 
-lifepilot is a friendly planning tool that turns a messy list of tasks into a clear daily schedule. It is designed for students, freelancers, builders, and anyone who starts the day with too many things floating around.
+I paste my messy task list and it builds a day schedule out of it: what goes first, when the breaks land, and what doesn't fit.
 
-The project includes a web app and a terminal interface. Both work locally, with no accounts, no backend, and no external services.
+It works from plain text, in English or Spanish. Each line is one task, and the app guesses the category (study, work, messages, errands, health, rest) by matching keywords — "estudiar python", "ir al gimnasio", "comprar el súper" all classify now, which the old version couldn't do because the lists were English-only. There is no model behind it, just those lists.
 
-![lifepilot dashboard](assets/lifepilot-dashboard.png)
+## Fixed times
 
-## What It Does
-
-- Converts plain text tasks into a structured day plan.
-- Detects task types such as study, work, errands, health, messages, and rest.
-- Estimates effort, energy, priority, and best time of day.
-- Builds a realistic timeline with breaks.
-- Warns when the day is overloaded.
-- Creates a simple focus brief for the user.
-- Exports plans as JSON or plain text.
-- Runs from the browser or terminal.
-
-## Why It Helps
-
-Most planning apps expect people to already know how to organize their day. lifepilot starts one step earlier: the user can paste a rough brain dump, and the app shapes it into something usable.
-
-Example input:
+A task only gets a fixed time when you say it explicitly: `at`, `a las`, `am`/`pm`, or `HH:MM`.
 
 ```text
 class at 10
-study python for 2 hours
-send my resume
-go to the gym
-reply to emails
-sleep early
+gym at 2pm
+call 9:30
+clase a las 10
 ```
 
-lifepilot will produce a timeline, highlight the heaviest tasks, and suggest a better rhythm for the day.
+That was a real bug: before, any number counted as a time, so "buy 2 coffees" became a 14:00 appointment and "study python for 2 hours" lost its duration to a phantom hour. Now "buy 2 coffees" has no fixed time and "study python for 2 hours" lasts 2 hours.
+
+Hours from 1 to 6 without am/pm are read as PM ("class at 3" → 15:00). If that's wrong for you, write the am/pm.
+
+## Durations are estimates
+
+When a task doesn't say how long it takes, the app uses a default per category:
+
+| Category | Default |
+| --- | --- |
+| Study | 90m |
+| Work | 75m |
+| Messages | 25m |
+| Errands | 45m |
+| Health | 60m |
+| Rest | 45m |
+| Personal | 40m |
+
+Those are guesses, and the app shows them as such: `~45m (estimado)` in the web view, `durationEstimated: true` in the JSON. Change them per plan with `--durations '{"study": 60}'` in the CLI, or `options.durations` in the web/JS API.
+
+## The load number
+
+Next to the load percentage the app prints its formula, because a number without one is decoration:
+
+```text
+task minutes / day minutes × 100 + 3 per focus block (energy 3+), capped at 140
+```
+
+A focus block is a task with energy 3 or more. 105 and up means overloaded, 82 full, 50 steady, below that light.
+
+## Two languages, one source of truth
+
+The planner exists twice: `src/planner.js` for the web and the Node CLI, and `lifepilot.py` for people who prefer Python. **JS is the source of truth.** The Python file mirrors it line by line, and `tests/parity.test.js` runs the same input through both and compares the tasks and the load. If you change the logic in one, change it in the other, or that test will catch it.
 
 ## Run The Web App
 
@@ -62,43 +65,60 @@ You can also open `index.html` directly.
 
 ## Run The Terminal App
 
-Install it from GitHub as a real terminal command:
+Install from a clone:
 
 ```bash
-npm install -g --foreground-scripts https://github.com/Alfredo-ctrl/lifepilot/archive/refs/heads/main.tar.gz
+git clone https://github.com/Alfredo-ctrl/lifepilot.git
+cd lifepilot
+npm link
 ```
 
 Then run:
 
 ```bash
-lifepilot
-```
-
-Try the demo:
-
-```bash
 lifepilot --demo
-```
-
-Interactive mode:
-
-```bash
-python lifepilot.py
 ```
 
 Plan from a text file:
 
 ```bash
-python lifepilot.py --file examples/day.txt
+lifepilot --file examples/day.txt
 ```
 
-Export JSON:
+Or the same in Spanish:
+
+```bash
+lifepilot --file examples/dia.txt
+```
+
+Interactive mode (Python):
+
+```bash
+python lifepilot.py
+```
+
+Plan from a text file and export JSON:
 
 ```bash
 python lifepilot.py --file examples/day.txt --json
 ```
 
-The npm command uses the JavaScript CLI. The Python command stays available for people who prefer running the local script directly.
+Example input:
+
+```text
+class at 10
+study python for 2 hours
+send my resume
+go to the gym
+reply to emails
+sleep early
+```
+
+## Tests
+
+```bash
+npm test
+```
 
 ## Project Structure
 
@@ -108,7 +128,6 @@ lifepilot/
   package.json
   bin/
     lifepilot.js
-    postinstall.js
   lifepilot.py
   src/
     app.js
@@ -116,12 +135,16 @@ lifepilot/
     styles.css
   examples/
     day.txt
+    dia.txt
+  tests/
+    planner.test.js
+    parity.test.js
 ```
 
-## Design Goal
+## License
 
-lifepilot is intentionally simple to understand. The intelligence is in the planning engine, but the interface feels like a useful everyday tool rather than a technical demo.
+See [LICENSE](LICENSE).
 
 ## Author
 
-Alfredo Oliva
+Alfredo Ramos Olivan

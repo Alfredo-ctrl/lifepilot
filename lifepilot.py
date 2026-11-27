@@ -4,14 +4,30 @@ import re
 from datetime import datetime
 
 
+# Espejo de src/planner.js: JS es la fuente de verdad. Si cambias algo aqui,
+# cambialo tambien en planner.js, o el test de paridad lo va a notar.
+# Clasificacion por palabras clave, en ingles y español: no hay ningun modelo detras.
 CATEGORIES = [
-    ("study", "Study", ["study", "class", "course", "read", "learn", "exam", "homework", "python", "math", "notes"], 4, "morning"),
-    ("work", "Work", ["work", "project", "client", "finish", "build", "code", "portfolio", "resume", "cv", "apply", "send"], 4, "morning"),
-    ("message", "Messages", ["email", "reply", "message", "call", "text", "dm", "follow up", "whatsapp"], 2, "afternoon"),
-    ("errand", "Errand", ["buy", "groceries", "bank", "appointment", "pickup", "clean", "laundry", "pay"], 2, "afternoon"),
-    ("health", "Health", ["gym", "run", "walk", "train", "doctor", "meal", "cook", "water", "stretch"], 3, "evening"),
-    ("rest", "Rest", ["sleep", "rest", "break", "relax", "meditate", "early"], 1, "night"),
+    ("study", "Study", ["study", "class", "course", "read", "learn", "exam", "homework", "python", "math", "notes", "estudiar", "clase", "curso", "leer", "aprender", "examen", "tarea", "apuntes", "repasar", "escuela"], 4, "morning"),
+    ("work", "Work", ["work", "project", "client", "finish", "build", "code", "portfolio", "resume", "cv", "apply", "send", "trabajo", "proyecto", "cliente", "terminar", "construir", "código", "portafolio", "currículum", "enviar", "postular"], 4, "morning"),
+    ("message", "Messages", ["email", "reply", "message", "call", "text", "dm", "follow up", "whatsapp", "correo", "responder", "mensaje", "llamar", "texto", "seguimiento"], 2, "afternoon"),
+    ("errand", "Errand", ["buy", "groceries", "bank", "appointment", "pickup", "clean", "laundry", "pay", "comprar", "supermercado", "mercado", "banco", "cita", "recoger", "limpiar", "lavandería", "pagar"], 2, "afternoon"),
+    ("health", "Health", ["gym", "run", "walk", "train", "doctor", "meal", "cook", "water", "stretch", "gimnasio", "correr", "caminar", "entrenar", "doctor", "comida", "cocinar", "agua", "estiramiento"], 3, "evening"),
+    ("rest", "Rest", ["sleep", "rest", "break", "relax", "meditate", "early", "dormir", "descansar", "pausa", "relajarse", "meditar", "temprano", "siesta"], 1, "night"),
 ]
+
+# Duraciones por defecto cuando la tarea no dice cuanto dura: estimados, no mediciones.
+DEFAULT_DURATIONS = {
+    "study": 90,
+    "work": 75,
+    "message": 25,
+    "errand": 45,
+    "health": 60,
+    "rest": 45,
+    "personal": 40,
+}
+
+LOAD_FORMULA = "task minutes / day minutes × 100 + 3 per focus block (energy 3+), capped at 140"
 
 MODES = {
     "balanced": {"focus": 1, "health": 1, "rest": 1},
@@ -68,8 +84,8 @@ def detect_category(line):
 
 def detect_duration(line):
     lowered = line.lower()
-    hour_match = re.search(r"(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)", lowered)
-    minute_match = re.search(r"(\d+)\s*(m|min|mins|minute|minutes)", lowered)
+    hour_match = re.search(r"(\d+(?:\.\d+)?)\s*(horas|hora|h|hr|hrs|hour|hours)", lowered)
+    minute_match = re.search(r"(\d+)\s*(minutos|minuto|min|mins|minute|minutes|m)", lowered)
     if hour_match:
         return max(15, round(float(hour_match.group(1)) * 60))
     if minute_match:
@@ -78,58 +94,63 @@ def detect_duration(line):
 
 
 def detect_time(line):
+    # Una hora fija solo vale si se dice explicita: "at", "a las", am/pm o HH:MM.
+    # Un numero suelto ("buy 2 coffees") es cantidad, no hora.
     lowered = line.lower()
-    match = re.search(r"\b(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", lowered)
-    if not match:
-        return None
-    hour = int(match.group(1))
-    minute = int(match.group(2) or 0)
-    meridian = match.group(3)
-    if hour > 24 or minute > 59:
-        return None
-    if meridian == "pm" and hour < 12:
-        hour += 12
-    if meridian == "am" and hour == 12:
-        hour = 0
-    if not meridian and 1 <= hour <= 6:
-        hour += 12
-    return minutes_to_clock(hour * 60 + minute)
+    tries = [
+        (r"\b(?:at|a las)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", 1, 2, 3),
+        (r"\b(\d{1,2}):(\d{2})\s*(am|pm)?\b", 1, 2, 3),
+        (r"\b(\d{1,2})\s*(am|pm)\b", 1, 0, 2),
+    ]
+    for pattern, hour_group, minute_group, meridian_group in tries:
+        match = re.search(pattern, lowered)
+        if not match:
+            continue
+        hour = int(match.group(hour_group))
+        minute = int(match.group(minute_group) or 0) if minute_group else 0
+        meridian = match.group(meridian_group)
+        if hour > 24 or minute > 59:
+            return None
+        if meridian == "pm" and hour < 12:
+            hour += 12
+        if meridian == "am" and hour == 12:
+            hour = 0
+        if not meridian and 1 <= hour <= 6:
+            hour += 12
+        return minutes_to_clock(hour * 60 + minute)
+    return None
 
 
-def estimate_duration(category_id, words):
-    base = {
-        "study": 90,
-        "work": 75,
-        "message": 25,
-        "errand": 45,
-        "health": 60,
-        "rest": 45,
-        "personal": 40,
-    }.get(category_id, 40)
+def estimate_duration(category_id, words, durations=None):
+    # Si la tarea no dice cuanto dura, se usa el estimado de su categoria: un supuesto, no una medicion.
+    table = durations or DEFAULT_DURATIONS
+    base = table.get(category_id, 40)
     return base + (15 if words > 8 else 0)
 
 
 def clean_title(line):
-    title = re.sub(r"\bfor\s+\d+(?:\.\d+)?\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b", "", line, flags=re.I)
+    title = re.sub(r"\b(for|por)\s+\d+(?:\.\d+)?\s*(horas|hora|h|hr|hrs|hour|hours|minutos|minuto|min|mins|minute|minutes|m)\b", "", line, flags=re.I)
     title = re.sub(r"\s+", " ", title).strip()
     return title[:1].upper() + title[1:]
 
 
-def parse_tasks(text, mode):
+def parse_tasks(text, mode, durations=None):
     lines = [line.strip() for line in re.split(r"\n|;", text) if line.strip()]
     profile = MODES.get(mode, MODES["balanced"])
+    table = {**DEFAULT_DURATIONS, **(durations or {})}
     tasks = []
     for index, line in enumerate(lines, 1):
         category_id, label, keywords, base_energy, best = detect_category(line)
-        duration = detect_duration(line) or estimate_duration(category_id, len(line.split()))
+        explicit = detect_duration(line)
+        duration = explicit if explicit is not None else estimate_duration(category_id, len(line.split()), table)
         fixed_time = detect_time(line)
         lowered = line.lower()
         priority = 2
         if fixed_time:
             priority += 2
-        if any(word in lowered for word in ["urgent", "today", "deadline"]):
+        if any(word in lowered for word in ["urgent", "urgente", "today", "hoy", "deadline", "fecha límite", "entrega"]):
             priority += 2
-        if any(word in lowered for word in ["finish", "send", "class"]):
+        if any(word in lowered for word in ["finish", "terminar", "send", "enviar", "class", "clase"]):
             priority += 1
         if category_id == "rest":
             priority -= 1
@@ -142,6 +163,7 @@ def parse_tasks(text, mode):
             "category": category_id,
             "label": label,
             "duration": duration,
+            "durationEstimated": explicit is None,
             "priority": clamp(round(priority), 1, 5),
             "energy": clamp(base_energy + (1 if duration > 90 else 0), 1, 5),
             "fixedTime": fixed_time,
@@ -201,6 +223,7 @@ def build_timeline(tasks, start, end, break_mode):
             "start": minutes_to_clock(cursor),
             "end": minutes_to_clock(finish),
             "duration": task["duration"],
+            "durationEstimated": task["durationEstimated"],
             "priority": task["priority"],
             "energy": task["energy"],
             "overflow": finish > day_end,
@@ -220,6 +243,7 @@ def add_open_block(timeline, start, end):
 def summarize(tasks, timeline, start, end):
     day_minutes = max(1, clock_to_minutes(end) - clock_to_minutes(start))
     task_minutes = sum(task["duration"] for task in tasks)
+    break_minutes = sum(block["duration"] for block in timeline if block["type"] == "break")
     open_minutes = sum(block["duration"] for block in timeline if block["type"] == "open")
     focus_blocks = sum(1 for task in tasks if task["energy"] >= 3)
     overflow = sum(max(0, clock_to_minutes(block["end"]) - clock_to_minutes(end)) for block in timeline)
@@ -228,10 +252,12 @@ def summarize(tasks, timeline, start, end):
     suggestions = build_suggestions(tasks, load, open_minutes, overflow)
     return {
         "taskMinutes": task_minutes,
+        "breakMinutes": break_minutes,
         "openMinutes": open_minutes,
         "overflowMinutes": overflow,
         "focusBlocks": focus_blocks,
         "load": load,
+        "loadFormula": LOAD_FORMULA,
         "tone": tone,
         "mainFocus": [task["title"] for task in tasks if task["priority"] >= 4][:3],
         "suggestions": suggestions,
@@ -273,13 +299,14 @@ def build_suggestions(tasks, load, open_minutes, overflow):
     return notes
 
 
-def build_plan(text, start, end, mode, break_mode):
-    tasks = parse_tasks(text, mode)
+def build_plan(text, start, end, mode, break_mode, durations=None):
+    table = {**DEFAULT_DURATIONS, **(durations or {})}
+    tasks = parse_tasks(text, mode, table)
     timeline = build_timeline(tasks, start, end, break_mode)
     summary = summarize(tasks, timeline, start, end)
     return {
         "createdAt": datetime.now().isoformat(timespec="seconds"),
-        "options": {"start": start, "end": end, "mode": mode, "breaks": break_mode},
+        "options": {"start": start, "end": end, "mode": mode, "breaks": break_mode, "durations": table},
         "tasks": tasks,
         "timeline": timeline,
         "summary": summary,
@@ -290,7 +317,7 @@ def format_plan(plan):
     lines = [
         "lifepilot daily plan",
         "",
-        f"Load: {plan['summary']['load']}% ({plan['summary']['tone']})",
+        f"Load: {plan['summary']['load']}% ({plan['summary']['tone']}) - {plan['summary']['loadFormula']}",
         f"Focus blocks: {plan['summary']['focusBlocks']}",
         f"Open time: {format_duration(plan['summary']['openMinutes'])}",
         "",
@@ -328,6 +355,7 @@ def main():
     parser.add_argument("--end", default="22:30", help="Day end time.")
     parser.add_argument("--mode", default="balanced", choices=sorted(MODES.keys()))
     parser.add_argument("--breaks", default="normal", choices=sorted(BREAKS.keys()))
+    parser.add_argument("--durations", default=None, help='Default durations in minutes as JSON, e.g. \'{"study": 60}\'.')
     parser.add_argument("--json", action="store_true", help="Print the full plan as JSON.")
     args = parser.parse_args()
 
@@ -337,7 +365,14 @@ def main():
     else:
         text = read_interactive()
 
-    plan = build_plan(text, args.start, args.end, args.mode, args.breaks)
+    durations = None
+    if args.durations:
+        try:
+            durations = json.loads(args.durations)
+        except json.JSONDecodeError:
+            parser.error("--durations must be valid JSON, e.g. '{\"study\": 60}'")
+
+    plan = build_plan(text, args.start, args.end, args.mode, args.breaks, durations)
     if args.json:
         print(json.dumps(plan, indent=2))
     else:

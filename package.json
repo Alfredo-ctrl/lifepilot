@@ -18,18 +18,17 @@
   "scripts": {
     "start": "python -m http.server 5174",
     "cli": "node bin/lifepilot.js",
-    "postinstall": "node -e \"try{require('./bin/postinstall.js')}catch(error){console.log('\\nlifepilot installed. Run: lifepilot --demo\\n')}\"",
-    "check": "node --check src/planner.js && node --check src/app.js && node --check bin/lifepilot.js && node --check bin/postinstall.js && python -m py_compile lifepilot.py"
+    "check": "node --check src/planner.js && node --check src/app.js && node --check bin/lifepilot.js && python -m py_compile lifepilot.py",
+    "test": "node --test tests/"
   },
   "keywords": [
     "productivity",
     "planner",
     "calendar",
     "task-management",
-    "personal-assistant",
     "web-app",
     "cli"
   ],
-  "author": "Alfredo Oliva",
+  "author": "Alfredo Ramos Olivan",
   "license": "MIT"
 }
