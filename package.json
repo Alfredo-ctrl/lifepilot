@@ -19,7 +19,7 @@
     "start": "python -m http.server 5174",
     "cli": "node bin/lifepilot.js",
     "check": "node --check src/planner.js && node --check src/app.js && node --check bin/lifepilot.js && python -m py_compile lifepilot.py",
-    "test": "node --test tests/"
+    "test": "node --test"
   },
   "keywords": [
     "productivity",
