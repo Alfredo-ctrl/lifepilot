@@ -41,7 +41,8 @@ async function main() {
     start: args.start || "08:00",
     end: args.end || "22:30",
     mode: args.mode || "balanced",
-    breaks: args.breaks || "normal"
+    breaks: args.breaks || "normal",
+    durations: args.durations || undefined
   };
 
   const input = await getInput(args);
@@ -94,6 +95,7 @@ function renderPlan(plan) {
 
   const summary = plan.summary;
   console.log(`${paint("Load", "gray")} ${bar(summary.load)} ${paint(`${summary.load}%`, "bold")} ${paint(summary.tone, toneColor(summary.tone))}`);
+  console.log(paint(summary.loadFormula, "gray"));
   console.log(`${paint("Focus", "gray")} ${summary.focusBlocks} blocks   ${paint("Open time", "gray")} ${formatDuration(summary.openMinutes)}`);
   console.log("");
   console.log(paint(summary.brief, "bold"));
@@ -119,20 +121,8 @@ function renderPlan(plan) {
 }
 
 function printShellHeader() {
-  const brand = [
-    "        .",
-    "   .----+----.",
-    "  /     |     \\",
-    " .      |      .",
-    "        ."
-  ];
-
   console.log("");
-  console.log(`${paint(brand[0], "cyan")}  ${paint("lifepilot", "bold")} ${paint(`v${pkg.version}`, "gray")}`);
-  console.log(`${paint(brand[1], "green")}  ${paint("plan the day without fighting your brain", "gray")}`);
-  console.log(`${paint(brand[2], "yellow")}  ${paint("type tasks, get a calm schedule", "gray")}`);
-  console.log(`${paint(brand[3], "magenta")}  ${paint("try:", "gray")} ${paint("lifepilot --demo", "bold")}`);
-  console.log(`${paint(brand[4], "blue")}`);
+  console.log(`${paint("lifepilot", "bold")} ${paint(`v${pkg.version}`, "gray")} ${paint("plan the day without fighting your brain", "gray")}`);
   console.log("");
 }
 
@@ -176,10 +166,12 @@ function printHelp() {
   console.log("  --end HH:MM         Day end time");
   console.log("  --mode MODE         balanced, student, career, light");
   console.log("  --breaks MODE       normal, deep, gentle");
+  console.log("  --durations JSON    Default durations in minutes, e.g. '{\"study\": 60}'");
   console.log("  --json              Print the full plan as JSON");
   console.log("");
-  console.log("Install from GitHub");
-  console.log("  npm install -g --foreground-scripts https://github.com/Alfredo-ctrl/lifepilot/archive/refs/heads/main.tar.gz");
+  console.log("Install from a clone");
+  console.log("  git clone https://github.com/Alfredo-ctrl/lifepilot.git");
+  console.log("  cd lifepilot && npm link");
   console.log("  lifepilot --demo");
   console.log("");
 }
@@ -197,6 +189,14 @@ function parseArgs(values) {
     else if (item === "--end") parsed.end = values[++index];
     else if (item === "--mode") parsed.mode = values[++index];
     else if (item === "--breaks") parsed.breaks = values[++index];
+    else if (item === "--durations") {
+      try {
+        parsed.durations = JSON.parse(values[++index]);
+      } catch {
+        console.error("lifepilot: --durations must be valid JSON, e.g. '{\"study\": 60}'");
+        process.exit(1);
+      }
+    }
   }
   return parsed;
 }
