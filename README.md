@@ -1,5 +1,4 @@
 <p align="center">
-  <img src="assets/readme-hero.svg" alt="LifePilot Scheduling Engine Architectural Banner" width="100%" />
 </p>
 
 <p align="center">
